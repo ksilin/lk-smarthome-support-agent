@@ -1,0 +1,41 @@
+[
+  {
+    "account_id": "ACC-1001",
+    "account_number": "SH-4471-2208",
+    "name": "Sarah Chen",
+    "phone": "+15555550142",
+    "address": "418 Larkin Street, Portland, OR 97205",
+    "subscription": {
+      "tier": "Secure Plus",
+      "status": "active",
+      "renews_on": "2026-11-12",
+      "video_retention_days": 30
+    }
+  },
+  {
+    "account_id": "ACC-1002",
+    "account_number": "SH-9032-5517",
+    "name": "Marcus Webb",
+    "phone": null,
+    "address": "77 Halsey Road, Austin, TX 78702",
+    "subscription": {
+      "tier": "Basic",
+      "status": "past_due",
+      "renews_on": "2026-09-20",
+      "video_retention_days": 7
+    }
+  },
+  {
+    "account_id": "ACC-1003",
+    "account_number": "SH-6180-3390",
+    "name": "Ellen Park",
+    "phone": "+15555550187",
+    "address": "1290 Pine Ridge Court, Denver, CO 80206",
+    "subscription": {
+      "tier": "Secure Plus",
+      "status": "active",
+      "renews_on": "2026-12-08",
+      "video_retention_days": 30
+    }
+  }
+]

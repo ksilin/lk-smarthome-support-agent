@@ -1,0 +1,17 @@
+{
+  "dispatch_rule": {
+    "rule": {
+      "dispatchRuleIndividual": {
+        "roomPrefix": "call-"
+      }
+    },
+    "name": "smarthome-support inbound",
+    "roomConfig": {
+      "agents": [
+        {
+          "agentName": "smarthome-support"
+        }
+      ]
+    }
+  }
+}

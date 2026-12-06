@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Beacon Support — Demo</title>
+<!--
+  Combined demo page (Task 15). Exists so a Chrome "share this tab (with tab
+  audio)" screen-share can carry both the caller UI and the support console
+  in one tab — sharing a window or the whole screen does not share tab
+  audio on macOS, and the two pages otherwise live in separate tabs the
+  presenter cannot share at once.
+
+  Deliberately composed as two same-origin iframes instead of duplicated
+  markup/JS: this project has already shipped three bugs from two
+  components disagreeing about a shared value (see recent commits), and a
+  copy-pasted caller UI or console here would be a fourth. /web and /console
+  stay the single source of truth; this page only lays them out side by
+  side.
+
+  Audio: the agent's audio element is attached inside the /web iframe (see
+  web/index.html's TrackSubscribed handler). Chrome's tab-audio capture
+  picks up all audio playing anywhere in the tab, iframes included, so one
+  "share this tab + share tab audio" click carries the agent's voice along
+  with both frames' visuals. That only holds if nothing here sandboxes or
+  mutes the iframe — this page sets no `sandbox` attribute on either frame
+  and no `muted`/volume tricks, on purpose. The /web frame carries
+  `allow="microphone"` because a *same-origin* iframe still needs an
+  explicit Permissions-Policy allowlist entry for getUserMedia to work —
+  origin match alone does not grant it.
+-->
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+  html, body { height: 100%; }
+  body { margin: 0; background: Canvas; color: CanvasText; display: flex;
+         flex-direction: column; overflow-x: hidden; }
+  header { flex: none; display: flex; align-items: baseline; gap: 0.6rem;
+           padding: 0.5rem 1rem; border-bottom: 1px solid
+           color-mix(in srgb, CanvasText 20%, transparent); }
+  header h1 { font-size: 0.9rem; margin: 0; letter-spacing: -0.01em; }
+  header span { font-size: 0.75rem; opacity: 0.65; }
+  main { flex: 1; min-height: 0; display: flex; }
+  iframe { border: none; display: block; width: 100%; height: 100%; }
+  .pane { min-width: 0; min-height: 0; }
+  .pane-web { flex: 1 1 33%; border-right: 1px solid
+              color-mix(in srgb, CanvasText 20%, transparent); }
+  .pane-console { flex: 2 1 67%; }
+
+  /* Stack vertically on a narrow window (e.g. a laptop screen shared
+     alongside a video grid) — a one-third-width caller pane would be too
+     cramped to read below this. */
+  @media (max-width: 1000px) {
+    main { flex-direction: column; }
+    .pane-web { flex: 1 1 40%; border-right: none; border-bottom: 1px solid
+                color-mix(in srgb, CanvasText 20%, transparent); }
+    .pane-console { flex: 1 1 60%; }
+  }
+</style>
+
+<header>
+  <h1>Beacon Support — live demo</h1>
+  <span>caller (left) &amp; support console (right)</span>
+</header>
+<main>
+  <div class="pane pane-web">
+    <iframe src="/web" title="Caller" allow="microphone"></iframe>
+  </div>
+  <div class="pane pane-console">
+    <iframe src="/console" title="Support console"></iframe>
+  </div>
+</main>

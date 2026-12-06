@@ -1,0 +1,512 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Beacon Support — Web Call</title>
+<!--
+  Browser fallback client (Task 14). Exists for one reason: if telephony
+  breaks on demo day, this page still gets a microphone into the same agent,
+  over the same room type the agent already knows how to run in.
+
+  No build step — the LiveKit JS SDK loads from a CDN as a classic <script>
+  tag (pinned version; the package's UMD bundle attaches a `LivekitClient`
+  global — confirmed against the published dist file, there is no bundler
+  here to resolve an import from).
+
+  Caller ID: the phone path identifies the caller via SIP participant
+  attributes (`sip.phoneNumber`, populated at token/dispatch time — see
+  agent/main.py). A browser participant has no SIP attributes, so this page
+  carries the caller-ID field to the agent as a plain participant attribute
+  instead, set via this token's `attributes` field (backend/app.py's
+  `POST /token` -> `AccessToken.with_attributes`). Attributes set on a token
+  are populated before the agent ever sees the participant — the same
+  timing guarantee LiveKit gives SIP attributes (see
+  docs/reference/livekit-api-verified-2026-08-20.md,
+  "Access tokens & grants" / §5). The attribute key
+  below, "caller.phone", must match `agent/main.py`'s
+  WEB_CALLER_PHONE_ATTRIBUTE constant exactly — they are not shared code,
+  since one side is JS and the other Python.
+-->
+<script src="https://unpkg.com/livekit-client@2.22.0/dist/livekit-client.umd.js"></script>
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+  body { margin: 0; padding: 2rem; background: Canvas; color: CanvasText;
+         max-width: 32rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 0.3rem; letter-spacing: -0.01em; }
+  p.sub { margin: 0 0 1.75rem; opacity: 0.7; font-size: 0.9rem; }
+  label { display: block; font-size: 0.75rem; text-transform: uppercase;
+          letter-spacing: 0.06em; opacity: 0.65; margin-bottom: 0.3rem; }
+  input, select { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace;
+          font-size: 0.95rem; padding: 0.55rem 0.65rem; border-radius: 8px;
+          border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+          background: Field; color: FieldText; margin-bottom: 0.6rem; }
+  input { margin-bottom: 1.25rem; }
+  input:disabled, select:disabled { opacity: 0.6; }
+  .mic-row { margin-bottom: 0.6rem; }
+  /* Live input level. This exists because a silent microphone and a dead
+     agent are indistinguishable from the caller's chair — see OQ-20. */
+  .level { margin-bottom: 1.25rem; }
+  .level-bar { height: 8px; border-radius: 4px; overflow: hidden;
+           background: color-mix(in srgb, CanvasText 12%, transparent); }
+  .level-bar span { display: block; height: 100%; width: 0%;
+           background: #16a34a; transition: width 60ms linear; }
+  .level[data-state="silent"] .level-bar span { background: #dc2626; }
+  .level-note { font-size: 0.8rem; opacity: 0.7; margin-top: 0.3rem; }
+  .level[data-state="silent"] .level-note { opacity: 1; font-weight: 600; color: #dc2626; }
+  #grantMicButton { display: none; font-size: 0.8rem; font-weight: 600; padding: 0.45rem 0.8rem;
+           border-radius: 7px; border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+           background: transparent; color: CanvasText; cursor: pointer; }
+  #grantMicButton:hover { background: color-mix(in srgb, CanvasText 8%, transparent); }
+  .buttons { display: flex; gap: 0.6rem; margin-bottom: 1.5rem; }
+  button { font-size: 1rem; font-weight: 600; padding: 0.7rem 1.3rem;
+           border-radius: 8px; border: none; cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.5; }
+  #callButton { background: #16a34a; color: white; }
+  #callButton:hover:not(:disabled) { background: #15803d; }
+  #hangupButton { background: #dc2626; color: white; }
+  #hangupButton:hover:not(:disabled) { background: #b91c1c; }
+  .status { display: flex; align-items: center; gap: 0.55rem; font-size: 0.95rem;
+            border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+            border-radius: 10px; padding: 0.9rem 1.1rem; }
+  .status .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none;
+                 background: color-mix(in srgb, CanvasText 35%, transparent); }
+  .status[data-state="connecting"] .dot { background: #d97706; }
+  .status[data-state="connected"] .dot { background: #16a34a; }
+  .status[data-state="failed"] .dot { background: #dc2626; }
+  .status .detail { font-size: 0.8rem; opacity: 0.7; margin-top: 0.15rem; }
+</style>
+
+<h1>Beacon Support — call from the browser</h1>
+<p class="sub">Fallback for the phone line. Uses the same voice agent — only
+  the transport is different.</p>
+
+<label for="callerId">Caller ID (used to look up the account)</label>
+<input id="callerId" type="text" placeholder="+1…" autocomplete="off">
+
+<div class="mic-row">
+  <label for="micSelect">Microphone</label>
+  <select id="micSelect" disabled>
+    <option value="">Loading devices…</option>
+  </select>
+  <button id="grantMicButton" type="button">Grant microphone access to see device names</button>
+</div>
+
+<div class="level" id="levelRow" data-state="idle">
+  <div class="level-bar"><span id="levelFill"></span></div>
+  <div class="level-note" id="levelNote">Speak — the bar should move before you call.</div>
+</div>
+
+<div class="buttons">
+  <button id="callButton" type="button">Call support</button>
+  <button id="hangupButton" type="button" disabled>Hang up</button>
+</div>
+
+<div id="status" class="status" data-state="idle">
+  <span class="dot"></span>
+  <div>
+    <div id="statusText">Not connected</div>
+    <div id="statusDetail" class="detail"></div>
+  </div>
+</div>
+
+<script>
+  // Must match backend/app.py's WEB_DEMO_ROOM and agent/main.py's
+  // WEB_CALLER_PHONE_ATTRIBUTE exactly — see the file-level comment above.
+  const ROOM_NAME = "smarthome-web-demo";
+  const CALLER_ATTRIBUTE = "caller.phone";
+
+  const callerIdInput = document.getElementById("callerId");
+  const callButton = document.getElementById("callButton");
+  const hangupButton = document.getElementById("hangupButton");
+  const statusEl = document.getElementById("status");
+  const statusText = document.getElementById("statusText");
+  const statusDetail = document.getElementById("statusDetail");
+  const micSelect = document.getElementById("micSelect");
+  const grantMicButton = document.getElementById("grantMicButton");
+
+  let room = null;
+
+  function setStatus(state, text, detail) {
+    statusEl.dataset.state = state;
+    statusText.textContent = text;
+    statusDetail.textContent = detail || "";
+  }
+
+  // Persisted so re-selecting the right headset never has to happen twice
+  // mid-rehearsal — a page reload keeps the previous pick.
+  // Deliberately still "hearth." after the 2026-08-26 rename to Beacon. This
+  // key is never shown to anyone, and changing it would orphan the microphone
+  // choice already stored in this browser — silently resetting a rehearsed
+  // headset selection to whatever device happens to be first. Renaming a
+  // persistence key is a data migration, not a find-and-replace.
+  const MIC_STORAGE_KEY = "hearth.web.micDeviceId";
+
+  function getStoredMicId() {
+    try {
+      return localStorage.getItem(MIC_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setStoredMicId(deviceId) {
+    try {
+      if (deviceId) localStorage.setItem(MIC_STORAGE_KEY, deviceId);
+      else localStorage.removeItem(MIC_STORAGE_KEY);
+    } catch {
+      // Storage disabled (private browsing etc.) — the picker still works
+      // for the current page load, it just won't survive a reload.
+    }
+  }
+
+  // Device labels are blank until getUserMedia has been granted at least
+  // once on this origin (a browser privacy measure, not a bug). We enumerate
+  // without forcing a permission prompt on load — a mic prompt before the
+  // user has even looked at the page would be its own kind of fumble — and
+  // fall back to a "grant access" control that requests permission on click.
+  async function refreshMicDevices(requestPermission) {
+    if (typeof LivekitClient === "undefined") return;
+
+    let devices = [];
+    try {
+      devices = await LivekitClient.Room.getLocalDevices("audioinput", requestPermission);
+    } catch (err) {
+      console.error("could not enumerate microphones", err);
+    }
+
+    const labelled = devices.filter((d) => d.label);
+
+    if (!labelled.length) {
+      // Never ship a dropdown of blank entries — show one explanatory,
+      // disabled option instead and surface the explicit grant control.
+      micSelect.innerHTML = "";
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = devices.length
+        ? "Microphone access needed to list devices"
+        : "No microphones found";
+      micSelect.appendChild(opt);
+      micSelect.disabled = true;
+      grantMicButton.style.display = devices.length ? "inline-block" : "none";
+      return;
+    }
+
+    grantMicButton.style.display = "none";
+    micSelect.disabled = false;
+    micSelect.innerHTML = "";
+
+    const stored = getStoredMicId();
+    let matchedStored = false;
+    labelled.forEach((d, i) => {
+      const opt = document.createElement("option");
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Microphone ${i + 1}`;
+      if (d.deviceId === stored) {
+        opt.selected = true;
+        matchedStored = true;
+      }
+      micSelect.appendChild(opt);
+    });
+    if (!matchedStored) {
+      // Previously-stored device is gone (unplugged) or nothing was stored
+      // yet — fall back to the first available device and persist that
+      // choice so the fallback itself survives a reload.
+      micSelect.value = labelled[0].deviceId;
+      setStoredMicId(labelled[0].deviceId);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Input level meter.
+  //
+  // On 2026-08-25 a call produced 75 seconds of nothing: the agent logged no
+  // VAD event and no transcript, while a SOURCE_MICROPHONE track stayed
+  // published the whole time. From the caller's chair that is indis-
+  // tinguishable from a dead agent, a broken STT, or a wedged pipeline — and
+  // there is no way to tell them apart mid-demo. This makes the one thing
+  // the caller can actually control visible: is audio leaving this machine.
+  //
+  // Metered from the *published* track during a call, because that is
+  // literally what is being sent; from a temporary preview stream when idle,
+  // so the check can be done before dialling instead of after failing.
+  // ---------------------------------------------------------------------
+  const levelRow = document.getElementById("levelRow");
+  const levelFill = document.getElementById("levelFill");
+  const levelNote = document.getElementById("levelNote");
+
+  const SILENCE_LEVEL = 0.02;      // below this is indistinguishable from noise floor
+  const SILENCE_WARN_MS = 4000;    // how long silence must persist before warning
+
+  let audioCtx = null;
+  let meterStop = null;            // tears down the current meter, whatever its source
+  let previewStream = null;
+
+  function setLevelNote(state, text) {
+    levelRow.dataset.state = state;
+    levelNote.textContent = text;
+  }
+
+  // Two separate responsibilities, deliberately not one function.
+  //
+  // The first version had `startMeter` call a combined `stopMeter`, which
+  // stopped `previewStream` — the stream whose track had just been handed to
+  // it. It killed the track it was about to analyse, so the meter read silence
+  // forever. Worse, that failure is indistinguishable from a genuinely silent
+  // microphone, which is exactly what this feature exists to detect, so the
+  // broken version looked like it was working correctly.
+  function stopMeterLoop() {
+    if (meterStop) { meterStop(); meterStop = null; }
+    levelFill.style.width = "0%";
+  }
+
+  function releasePreview() {
+    if (previewStream) {
+      previewStream.getTracks().forEach((tr) => tr.stop());
+      previewStream = null;
+    }
+  }
+
+  function stopMeter() {
+    stopMeterLoop();
+    releasePreview();
+  }
+
+  function startMeter(mediaStreamTrack, { inCall }) {
+    stopMeterLoop();
+    if (!mediaStreamTrack) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      // Resuming matters: an AudioContext created before a user gesture starts
+      // suspended and every sample reads as zero — which would render as
+      // "silent" and send you hunting a microphone fault that is not there.
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const source = audioCtx.createMediaStreamSource(new MediaStream([mediaStreamTrack]));
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+
+      const buf = new Uint8Array(analyser.fftSize);
+      let raf = 0;
+      let lastHeard = performance.now();
+
+      const tick = () => {
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        levelFill.style.width = `${Math.min(100, Math.round(peak * 140))}%`;
+
+        const now = performance.now();
+        if (peak >= SILENCE_LEVEL) {
+          lastHeard = now;
+          setLevelNote("live", inCall ? "Microphone live — the agent is hearing you."
+                                      : "Microphone live. Ready to call.");
+        } else if (now - lastHeard > SILENCE_WARN_MS) {
+          setLevelNote("silent", inCall
+            ? "No audio from this microphone. The agent is not hearing you — check the device above."
+            : "No audio from this microphone. Pick a different device above.");
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+
+      meterStop = () => {
+        cancelAnimationFrame(raf);
+        try { source.disconnect(); } catch (_) { /* already torn down */ }
+      };
+    } catch (err) {
+      // A missing meter must never stop a call being placed.
+      console.error("could not start the level meter", err);
+      setLevelNote("idle", "Level meter unavailable — this does not affect the call.");
+    }
+  }
+
+  async function previewMic() {
+    if (room) return;                       // in a call: metered from the published track
+    const deviceId = micSelect.value;
+    if (!deviceId) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      });
+      // Release the previous capture only once the replacement is in hand,
+      // and never the one we are about to meter.
+      releasePreview();
+      previewStream = stream;
+      startMeter(stream.getAudioTracks()[0], { inCall: false });
+    } catch (err) {
+      console.error("could not preview the microphone", err);
+      setLevelNote("idle", "Grant microphone access to check your input level.");
+    }
+  }
+
+  function meterPublishedTrack() {
+    const pub = [...room.localParticipant.audioTrackPublications.values()][0];
+    const track = pub && pub.track && pub.track.mediaStreamTrack;
+    if (track) startMeter(track, { inCall: true });
+  }
+
+  micSelect.addEventListener("change", async () => {
+    const deviceId = micSelect.value;
+    if (!deviceId) return;
+    setStoredMicId(deviceId);
+    if (room) {
+      try {
+        await room.switchActiveDevice("audioinput", deviceId);
+      } catch (err) {
+        console.error("could not switch microphone", err);
+      }
+      meterPublishedTrack();
+    } else {
+      previewMic();
+    }
+  });
+
+  grantMicButton.addEventListener("click", async () => {
+    await refreshMicDevices(true);
+    previewMic();
+  });
+
+  // A headset being plugged or unplugged mid-rehearsal must not leave the
+  // dropdown showing a device that no longer exists.
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", async () => {
+      await refreshMicDevices(false);
+      if (!room) previewMic();
+    });
+  }
+
+  refreshMicDevices(false).then(previewMic);
+
+  async function call() {
+    if (typeof LivekitClient === "undefined") {
+      setStatus("failed", "Could not load the LiveKit SDK",
+        "Check the network connection and reload.");
+      return;
+    }
+
+    callButton.disabled = true;
+    callerIdInput.disabled = true;
+    setStatus("connecting", "Requesting a token…");
+
+    const identity = `web-caller-${Math.random().toString(36).slice(2, 10)}`;
+    // Strip everything but digits and a leading "+" before sending. Callers
+    // type a phone number naturally ("+1 555 0142", "(555) 015-0142"), but
+    // backend/app.py's _SAFE_TOKEN_FIELD_RE rejects spaces and punctuation
+    // and would 422 the whole token request — even though
+    // backend/store.py's find_customer would have matched it fine (it
+    // compares only the last 7 digits).
+    const callerId = callerIdInput.value.replace(/[^\d+]/g, "");
+
+    let token, url;
+    try {
+      const res = await fetch("/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room: ROOM_NAME,
+          identity,
+          name: "Web caller",
+          attributes: callerId ? { [CALLER_ATTRIBUTE]: callerId } : {},
+        }),
+      });
+      if (!res.ok) throw new Error(`token request failed: ${res.status}`);
+      ({ token, url } = await res.json());
+    } catch (err) {
+      console.error(err);
+      setStatus("failed", "Could not get a token", String(err));
+      callButton.disabled = false;
+      callerIdInput.disabled = false;
+      return;
+    }
+
+    setStatus("connecting", "Connecting…");
+    // Select the chosen microphone from the very first capture, not as an
+    // after-the-fact switch — audioCaptureDefaults.deviceId is honored by
+    // the initial getUserMedia call setMicrophoneEnabled(true) makes below.
+    const selectedMicId = micSelect.value || undefined;
+    room = new LivekitClient.Room(
+      selectedMicId ? { audioCaptureDefaults: { deviceId: selectedMicId } } : undefined,
+    );
+
+    room.on(LivekitClient.RoomEvent.Disconnected, (reason) => {
+      setStatus("failed", "Disconnected", reason ? `reason: ${reason}` : "");
+      stopMeter();
+      callButton.disabled = false;
+      hangupButton.disabled = true;
+      callerIdInput.disabled = false;
+      room = null;
+      previewMic();
+    });
+
+    // Play the agent's audio. Without this the agent speaks and the browser
+    // silently discards the track: LiveKit subscribes automatically, but the
+    // page must still attach the media element for anything to be audible.
+    // Autoplay can be blocked until the user gestures — the Call button click
+    // counts, so attaching here (after that click) is allowed. play() is still
+    // guarded because a blocked promise rejection is otherwise invisible.
+    room.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
+      if (track.kind !== LivekitClient.Track.Kind.Audio) return;
+      const el = track.attach();
+      el.autoplay = true;
+      el.setAttribute("data-agent-audio", "");
+      document.body.appendChild(el);
+      const played = el.play();
+      if (played && typeof played.catch === "function") {
+        played.catch((err) => {
+          console.error("agent audio blocked", err);
+          setStatus("connected", "Connected — audio blocked",
+            "Your browser blocked playback. Click the page, then try again.");
+        });
+      }
+    });
+
+    room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
+      track.detach().forEach((el) => el.remove());
+    });
+
+    room.on(LivekitClient.RoomEvent.ConnectionStateChanged, (state) => {
+      if (state === LivekitClient.ConnectionState.Reconnecting) {
+        setStatus("connecting", "Reconnecting…");
+      }
+    });
+
+    try {
+      // Release the preview capture before the call opens its own. Two
+      // getUserMedia streams on one device is legal but not universally
+      // reliable, and the published track is the authoritative thing to meter.
+      stopMeter();
+      await room.connect(url, token);
+      setStatus("connecting", "Connected — enabling microphone…");
+      await room.localParticipant.setMicrophoneEnabled(true);
+      meterPublishedTrack();
+      // setMicrophoneEnabled just called getUserMedia, so labels are now
+      // unlocked even if this was the very first grant on this origin —
+      // repopulate so the dropdown stops showing the "grant access" state.
+      refreshMicDevices(false);
+      setStatus("connected", "Connected",
+        callerId ? `caller ID: ${callerId}` : "no caller ID given — the agent will ask for an account number");
+      hangupButton.disabled = false;
+    } catch (err) {
+      console.error(err);
+      setStatus("failed", "Could not connect", String(err));
+      callButton.disabled = false;
+      callerIdInput.disabled = false;
+      if (room) {
+        room.disconnect();
+        room = null;
+      }
+    }
+  }
+
+  function hangup() {
+    if (room) room.disconnect();
+    // The Disconnected handler above resets buttons/status/room; no need to
+    // duplicate that here, and duplicating it would double-reset if the
+    // event also fires (it always does on an explicit disconnect() call).
+  }
+
+  callButton.addEventListener("click", call);
+  hangupButton.addEventListener("click", hangup);
+</script>

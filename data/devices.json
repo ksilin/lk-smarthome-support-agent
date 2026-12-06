@@ -1,0 +1,109 @@
+[
+  {
+    "device_id": "DEV-2001",
+    "account_id": "ACC-1001",
+    "type": "thermostat",
+    "name": "Living Room Thermostat",
+    "room": "living_room",
+    "online": true,
+    "last_seen": "2026-08-27T14:52:00Z",
+    "current_temp_f": 71.5,
+    "setpoint_f": 70.0,
+    "mode": "heat",
+    "firmware": "4.2.1"
+  },
+  {
+    "device_id": "DEV-2002",
+    "account_id": "ACC-1001",
+    "type": "camera",
+    "name": "Front Door Camera",
+    "room": "entry",
+    "online": true,
+    "last_seen": "2026-08-27T14:53:10Z",
+    "recording": true,
+    "firmware": "3.8.0"
+  },
+  {
+    "device_id": "DEV-2003",
+    "account_id": "ACC-1001",
+    "type": "lock",
+    "name": "Front Door Lock",
+    "room": "entry",
+    "online": true,
+    "last_seen": "2026-08-27T14:51:44Z",
+    "locked": true,
+    "battery_pct": 42,
+    "firmware": "2.1.9"
+  },
+  {
+    "device_id": "DEV-2004",
+    "account_id": "ACC-1001",
+    "type": "sensor",
+    "name": "Garage Motion Sensor",
+    "room": "garage",
+    "online": false,
+    "last_seen": "2026-08-24T09:12:00Z",
+    "battery_pct": 4,
+    "firmware": "1.4.0"
+  },
+  {
+    "device_id": "DEV-2010",
+    "account_id": "ACC-1002",
+    "type": "thermostat",
+    "name": "Hallway Thermostat",
+    "room": "hallway",
+    "online": true,
+    "last_seen": "2026-08-27T14:40:00Z",
+    "current_temp_f": 76.0,
+    "setpoint_f": 74.0,
+    "mode": "cool",
+    "firmware": "4.2.1"
+  },
+  {
+    "device_id": "DEV-2020",
+    "account_id": "ACC-1003",
+    "type": "thermostat",
+    "name": "Bedroom Thermostat",
+    "room": "bedroom",
+    "online": true,
+    "last_seen": "2026-08-27T14:49:30Z",
+    "current_temp_f": 68.0,
+    "setpoint_f": 69.0,
+    "mode": "heat",
+    "firmware": "4.2.1"
+  },
+  {
+    "device_id": "DEV-2021",
+    "account_id": "ACC-1003",
+    "type": "camera",
+    "name": "Back Door Camera",
+    "room": "back_door",
+    "online": true,
+    "last_seen": "2026-08-27T14:53:02Z",
+    "recording": true,
+    "firmware": "3.8.0"
+  },
+  {
+    "device_id": "DEV-2022",
+    "account_id": "ACC-1003",
+    "type": "lock",
+    "name": "Front Door Lock",
+    "room": "front_door",
+    "online": true,
+    "last_seen": "2026-08-27T14:52:18Z",
+    "locked": true,
+    "battery_pct": 18,
+    "firmware": "2.9.4"
+  },
+  {
+    "device_id": "DEV-2023",
+    "account_id": "ACC-1003",
+    "type": "sensor",
+    "name": "Basement Water Sensor",
+    "room": "basement",
+    "online": false,
+    "last_seen": "2026-08-25T21:07:00Z",
+    "battery_pct": 6,
+    "firmware": "1.4.2"
+  }
+]

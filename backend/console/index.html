@@ -1,0 +1,474 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Support Console</title>
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+  body { margin: 0; padding: 2rem; background: Canvas; color: CanvasText; }
+  h1 { font-size: 1.25rem; margin: 0 0 1.5rem; letter-spacing: -0.01em; }
+  .metrics { display: flex; gap: 2rem; margin-bottom: 2rem; flex-wrap: wrap; }
+  /* `hidden` is a USER-AGENT rule ([hidden] { display: none }), and the author
+     rule above outranks it — so the attribute did nothing and the numbers
+     showed whether the checkbox was ticked or not. Author rule needed to win
+     it back. The tool-trace rows a few lines down avoid this by toggling a
+     class instead. */
+  .metrics[hidden] { display: none; }
+  .metric { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+            border-radius: 10px; padding: 0.75rem 1.25rem; min-width: 7rem; }
+  .metric b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+  .metric span { font-size: 0.75rem; opacity: 0.7; text-transform: uppercase;
+                 letter-spacing: 0.06em; }
+  .card { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+          border-left: 4px solid #d97706; border-radius: 10px;
+          padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+  /* The left bar carries the outcome, so a wall of cards can be triaged at a
+     glance without reading any of them. Amber is the default and means "still
+     open" — the state every card starts in. */
+  .card[data-outcome="resolved"]   { border-left-color: #16a34a; }
+  .card[data-outcome="unresolved"] { border-left-color: #dc2626; }
+  .card[data-outcome="resolved"]   .outcome b { color: #16a34a; }
+  .card[data-outcome="unresolved"] .outcome b { color: #dc2626; }
+  .card h2 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+  .card .meta { font-size: 0.8rem; opacity: 0.7; margin-bottom: 0.9rem; }
+  .card dt { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
+             opacity: 0.65; margin-top: 0.8rem; }
+  .card dd { margin: 0.2rem 0 0; }
+  .empty { opacity: 0.55; }
+  ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+  .join-banner { border: 2px solid #16a34a; border-radius: 10px;
+                 padding: 1rem 1.25rem; margin-bottom: 1.5rem;
+                 background: color-mix(in srgb, #16a34a 12%, transparent); }
+  .join-banner h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+  .join-banner button { font-size: 1rem; font-weight: 600; padding: 0.6rem 1.1rem;
+                         border-radius: 8px; border: none; background: #16a34a;
+                         color: white; cursor: pointer; }
+  .join-banner button:hover { background: #15803d; }
+  .join-banner button.dismiss { background: transparent; color: inherit;
+                                 font-weight: 400; border: 1px solid
+                                 color-mix(in srgb, CanvasText 30%, transparent);
+                                 margin-left: 0.5rem; }
+  .join-banner button.dismiss:hover { background: color-mix(in srgb, CanvasText 8%, transparent); }
+  .join-details { margin-top: 0.9rem; display: none; }
+  .join-details.visible { display: block; }
+  .join-details label { display: block; font-size: 0.7rem; text-transform: uppercase;
+                         letter-spacing: 0.06em; opacity: 0.65; margin-top: 0.6rem; }
+  .join-details input { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace;
+                         font-size: 0.8rem; padding: 0.4rem 0.5rem; margin-top: 0.2rem;
+                         border-radius: 6px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); }
+  .join-details p { font-size: 0.8rem; opacity: 0.8; margin: 0.7rem 0 0; }
+  .join-details a { color: inherit; }
+
+  /* Live transcript. Exists so the panel can FOLLOW the call visually — the
+     private briefing happens in a second room nobody watching can hear, and
+     audio over a shared tab is the least reliable part of the whole demo. */
+  #transcript { border: 1px solid #2a2f3a; border-radius: 8px; padding: 0.75rem;
+                max-height: 40vh; overflow-y: auto; margin-bottom: 1rem;
+                display: flex; flex-direction: column; gap: 0.5rem; }
+  #transcript .empty { opacity: 0.6; font-style: italic; }
+  .line { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem;
+          align-items: baseline; line-height: 1.45; }
+  .line .who { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
+               text-transform: uppercase; opacity: 0.85; }
+  .line[data-who="caller"]     .who { color: #7aa2f7; }
+  .line[data-who="agent"]      .who { color: #9ece6a; }
+  .line[data-who="briefing"]   .who { color: #e0af68; }
+  .line[data-who="supervisor"] .who { color: #bb9af7; }
+  .line[data-who="system"] { opacity: 0.7; font-style: italic; }
+  .line[data-who="system"] .who { color: #7f8794; }
+  /* agent activity: hidden until asked for, so the transcript stays readable */
+  .line[data-who="tool"] { display: none; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+  .line[data-who="tool"] .who { color: #56b6c2; }
+  #transcript.show-trace .line[data-who="tool"] { display: grid; }
+  .controls { display: flex; align-items: center; gap: 1rem; margin: 0 0 0.6rem;
+              font-size: 0.72rem; opacity: 0.8; }
+  .controls label { display: flex; align-items: center; gap: 0.3rem; }
+  .controls button { font: inherit; padding: 0.15rem 0.6rem; cursor: pointer;
+                     background: transparent; color: inherit;
+                     border: 1px solid currentColor; border-radius: 4px; opacity: 0.8; }
+  .controls button:hover { opacity: 1; }
+  /* Connection state. A console that has silently lost its event stream looks
+     exactly like a console on a quiet call — which is how a real phone call
+     went unnoticed on 2026-08-27. It has to be visible without being loud. */
+  .link { margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem; }
+  .link::before { content: ""; width: 8px; height: 8px; border-radius: 50%;
+                  background: currentColor; }
+  .link.live       { color: #16a34a; }
+  .link.connecting { color: #d97706; }
+  .link.offline    { color: #dc2626; font-weight: 600; }
+  .outcome { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem;
+             font-size: 0.75rem; }
+  .outcome-label { opacity: 0.75; margin-right: auto; }
+  .outcome b { text-transform: uppercase; letter-spacing: 0.05em; }
+  .outcome button { font: inherit; padding: 0.15rem 0.55rem; cursor: pointer;
+                    background: transparent; color: inherit;
+                    border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; }
+  .outcome button:hover { opacity: 1; }
+  /* A call boundary. Rendered as a rule with the reason on it so two calls
+     in one console are never read as one long conversation. */
+  .boundary { display: flex; align-items: center; gap: 0.6rem; margin: 0.9rem 0 0.5rem;
+              font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase;
+              opacity: 0.55; }
+  .boundary::before, .boundary::after { content: ""; flex: 1; height: 1px;
+                                        background: currentColor; opacity: 0.35; }
+  .line[data-who="briefing"] { background: rgba(224,175,104,0.08);
+                               border-left: 3px solid #e0af68;
+                               padding: 0.35rem 0.5rem; border-radius: 4px; }
+</style>
+<h1>Support Console — incoming handoffs</h1>
+<div class="controls">
+  <label><input type="checkbox" id="showMetrics"> show latency</label>
+  <button id="resetButton" type="button">Reset</button>
+  <span id="link" class="link connecting">connecting…</span>
+</div>
+<div class="metrics" id="metrics" hidden>
+  <div class="metric"><b id="mEou">—</b><span>hear · end of speech</span></div>
+  <div class="metric"><b id="mStt">—</b><span>transcribe · final text</span></div>
+  <div class="metric"><b id="mLlm">—</b><span>think · first token</span></div>
+  <div class="metric"><b id="mTts">—</b><span>speak · first audio</span></div>
+  <div class="metric"><b id="p50">—</b><span>p50 total</span></div>
+  <div class="metric"><b id="turns">0</b><span>turns</span></div>
+</div>
+<div id="joinBanner" class="join-banner" style="display:none">
+  <h2 id="joinHeadline">A caller needs a supervisor</h2>
+  <button id="joinButton" type="button">Join as supervisor</button>
+  <button id="dismissJoinButton" type="button" class="dismiss">Dismiss</button>
+  <button id="manualJoinToggle" type="button" class="dismiss">Manual join (if the popup was blocked)</button>
+  <div id="joinDetails" class="join-details">
+    <p>Open <a href="https://meet.livekit.io" target="_blank" rel="noopener">meet.livekit.io</a>,
+      choose the <strong>Custom</strong> tab, and paste in these two values:</p>
+    <label for="joinUrl">Server URL</label>
+    <input id="joinUrl" type="text" readonly onclick="this.select()">
+    <label for="joinToken">Token</label>
+    <input id="joinToken" type="text" readonly onclick="this.select()">
+  </div>
+</div>
+<h2 style="font-size:0.95rem; margin:0 0 0.4rem; display:flex; align-items:center; gap:0.75rem">
+  Live transcript
+  <label style="font-size:0.72rem; font-weight:400; opacity:0.75; display:flex; align-items:center; gap:0.3rem">
+    <input type="checkbox" id="showTrace"> show agent activity
+  </label>
+</h2>
+<div id="transcript"><p class="empty">Waiting for the call to start…</p></div>
+
+<div id="cards"><p class="empty">Waiting for a transfer…</p></div>
+<script>
+  const cards = document.getElementById("cards");
+  let turns = [];
+  // Per-stage medians. The whole reason for a cascading pipeline rather than a
+  // speech-to-speech model is that these three are separable (DECISIONS D3) —
+  // showing only the total threw that away.
+  const stages = { eou: [], stt: [], llm: [], tts: [] };
+
+  const joinBanner = document.getElementById("joinBanner");
+  const joinHeadline = document.getElementById("joinHeadline");
+  const joinButton = document.getElementById("joinButton");
+  const dismissJoinButton = document.getElementById("dismissJoinButton");
+  const joinDetails = document.getElementById("joinDetails");
+  const joinUrl = document.getElementById("joinUrl");
+  const joinToken = document.getElementById("joinToken");
+  const manualJoinToggle = document.getElementById("manualJoinToggle");
+  let pendingConsultRoom = null;
+
+  function esc(value) {
+    // Applied to every LLM/caller-controlled string before it goes into
+    // innerHTML below (customer_name, steps_taken, tool_results_cited,
+    // recommended_next_action) — steps_taken embeds whatever the caller
+    // said (agent/tools.py) and recommended_next_action is raw LLM output,
+    // so without this a caller saying "check my <office> sensor" would
+    // swallow the rest of the card as HTML instead of rendering as text.
+    return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  function resetJoinBanner() {
+    // So a second rehearsal in the same console session never shows a
+    // stale room name or a leftover token from a previous consultation.
+    pendingConsultRoom = null;
+    joinBanner.style.display = "none";
+    joinDetails.classList.remove("visible");
+    joinUrl.value = "";
+    joinToken.value = "";
+    joinButton.disabled = false;
+    joinButton.textContent = "Join as supervisor";
+  }
+
+  function renderConsultation(c) {
+    pendingConsultRoom = c.room;
+    joinHeadline.textContent = c.customer_name
+      ? `${c.customer_name} needs a supervisor — consultation room "${c.room}"`
+      : `A caller needs a supervisor — consultation room "${c.room}"`;
+    joinButton.textContent = "Join as supervisor";
+    joinButton.disabled = false;
+    joinDetails.classList.remove("visible");
+    joinBanner.style.display = "block";
+  }
+
+  dismissJoinButton.addEventListener("click", resetJoinBanner);
+  manualJoinToggle.addEventListener("click", () => {
+    joinDetails.classList.toggle("visible");
+  });
+
+  joinButton.addEventListener("click", async () => {
+    if (!pendingConsultRoom) return;
+    joinButton.disabled = true;
+    joinButton.textContent = "Requesting token…";
+    try {
+      // Must be exactly "supervisor" — agent/transfer.py's SUPERVISOR_IDENTITY
+      // constant is what _wait_for_supervisor and MoveParticipant match on.
+      // A per-click random suffix here means the agent never detects the
+      // join and the caller always hears the 45s "nobody was available"
+      // apology. A reconnect under the same identity is fine and desired —
+      // LiveKit replaces the prior connection, which is what you want if
+      // the supervisor refreshes mid-demo.
+      const identity = "supervisor";
+      const res = await fetch("/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: pendingConsultRoom, identity, name: "Supervisor" }),
+      });
+      if (!res.ok) throw new Error(`token request failed: ${res.status}`);
+      const { token, url } = await res.json();
+      joinUrl.value = url;
+      joinToken.value = token;
+      // One click into the room: meet.livekit.io/custom accepts exactly two
+      // query params, liveKitUrl and token (verified against
+      // livekit-examples/meet). encodeURIComponent is required — both
+      // values can contain characters (://, .) that would otherwise break
+      // the query string.
+      const joinHref = `https://meet.livekit.io/custom?liveKitUrl=${encodeURIComponent(url)}&token=${encodeURIComponent(token)}`;
+      const popup = window.open(joinHref, "_blank", "noopener");
+      joinButton.textContent = "Join as supervisor";
+      if (!popup) {
+        // Popup blocked — fall back to the manual copy/paste flow, expanded
+        // automatically so the 45-second window isn't spent hunting for it.
+        joinDetails.classList.add("visible");
+      }
+    } catch (err) {
+      joinButton.textContent = "Could not get a token — retry";
+      console.error(err);
+    } finally {
+      joinButton.disabled = false;
+    }
+  });
+
+  function pct(sorted, p) {
+    if (!sorted.length) return "—";
+    const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+    return Math.round(sorted[i]) + " ms";
+  }
+
+  function renderMetrics() {
+    const sorted = [...turns].sort((a, b) => a - b);
+    document.getElementById("p50").textContent = pct(sorted, 50);
+    // No p95 tile. Over a demo call of ~20 turns the 95th percentile is one or
+    // two turns — the worst thing that happened, wearing a statistic's
+    // clothing. It also lands in the tail exactly where the contaminated turns
+    // live: `transfer_to_human` blocks on a human clicking Join, so a transfer
+    // turn reads as tens of seconds of "latency". The backend still computes
+    // p95 at /metrics/summary for anyone who wants it off-screen.
+    document.getElementById("turns").textContent = turns.length;
+    for (const [key, id] of [["eou", "mEou"], ["stt", "mStt"], ["llm", "mLlm"], ["tts", "mTts"]]) {
+      const s = [...stages[key]].sort((a, b) => a - b);
+      document.getElementById(id).textContent = pct(s, 50);
+    }
+  }
+
+  const transcriptEl = document.getElementById("transcript");
+  document.getElementById("showTrace").addEventListener("change", (e) => {
+    transcriptEl.classList.toggle("show-trace", e.target.checked);
+  });
+
+  // Latency is off by default. The figures are an engineering asset, not a
+  // customer-facing one, and latency on screen invites a question about the one
+  // slow turn rather than about the product.
+  document.getElementById("showMetrics").addEventListener("change", (e) => {
+    document.getElementById("metrics").hidden = !e.target.checked;
+  });
+
+  document.getElementById("resetButton").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      // The server clears the replay history and the turn totals; the
+      // `call_boundary` event it publishes is what actually clears this page,
+      // so a second console watching the same demo clears with it.
+      await fetch("/session/reset", { method: "POST" });
+    } catch (err) {
+      console.error(err);
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
+  function clearTranscript(note) {
+    transcriptEl.innerHTML = "";
+    const row = document.createElement("div");
+    row.className = "boundary";
+    row.textContent = note;
+    transcriptEl.appendChild(row);
+  }
+
+  function resetMetrics() {
+    turns.length = 0;
+    stages.eou.length = 0;
+    stages.stt.length = 0;
+    stages.llm.length = 0;
+    stages.tts.length = 0;
+    renderMetrics();
+  }
+
+  function renderTranscript(line) {
+    // esc() everything: `text` is caller speech and raw model output, and this
+    // is the same injection surface renderHandoff already guards against.
+    const empty = transcriptEl.querySelector(".empty");
+    if (empty) empty.remove();
+
+    const row = document.createElement("div");
+    row.className = "line";
+    row.dataset.who = line.speaker;
+    row.innerHTML = `<span class="who">${esc(line.speaker)}</span><span>${esc(line.text)}</span>`;
+    transcriptEl.appendChild(row);
+
+    // Follow the conversation only if the operator has not scrolled up to read
+    // something — yanking the view away mid-sentence is worse than lagging.
+    const nearBottom =
+      transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 60;
+    if (nearBottom) transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  }
+
+  function duration(seconds) {
+    // Spoken aloud on a call ("they've been on for four minutes"), so minutes
+    // and seconds, never a bare 247.
+    const s = Math.max(0, Math.round(seconds));
+    const m = Math.floor(s / 60);
+    return m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+  }
+
+  function renderHandoff(s) {
+    if (cards.querySelector(".empty")) cards.innerHTML = "";
+    const el = document.createElement("div");
+    el.className = "card";
+    // Drives the left-bar colour via CSS rather than by setting a style here,
+    // so `applyOutcome` only has to change this one attribute.
+    el.dataset.outcome = s.outcome ?? "open";
+    // Every interpolated value below can originate from the caller's own
+    // speech (steps_taken embeds whatever they said, agent/tools.py) or raw
+    // LLM output (recommended_next_action) — esc() everything so a caller
+    // saying "check my <office> sensor" renders as text, not as HTML that
+    // swallows the rest of the card.
+    el.innerHTML = `
+      <h2>${esc(s.customer_name ?? "Unidentified caller")}</h2>
+      <div class="meta">${esc(s.account_number ?? "no account")} ·
+        ${s.verified ? "verified" : "NOT verified"} ·
+        ${esc(s.intent)} · ${esc(s.sentiment)}${
+          s.call_duration_s != null ? ` · on call ${esc(duration(s.call_duration_s))}` : ""
+        }</div>
+      <dl>
+        <dt>Steps taken</dt>
+        <dd><ul>${(s.steps_taken || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></dd>
+        <dt>Evidence</dt>
+        <dd><ul>${(s.tool_results_cited || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></dd>
+        <dt>Recommended next action</dt>
+        <dd>${esc(s.recommended_next_action) || "—"}</dd>
+      </dl>
+      <div class="outcome" data-handoff="${esc(s.handoff_id ?? "")}">
+        <span class="outcome-label">Outcome: <b>${esc(s.outcome ?? "open")}</b></span>
+        <button type="button" data-set="resolved">Resolved</button>
+        <button type="button" data-set="unresolved">Unresolved</button>
+      </div>`;
+
+    // The human who took the call records how it ended. The agent cannot:
+    // after the move it is silent by design, so it never hears the outcome.
+    const row = el.querySelector(".outcome");
+    row.addEventListener("click", async (ev) => {
+      const wanted = ev.target.dataset.set;
+      if (!wanted) return;
+      const id = row.dataset.handoff;
+      if (!id) return;
+      try {
+        await fetch(`/handoffs/${encodeURIComponent(id)}/outcome`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ outcome: wanted }),
+        });
+        // The label is not set here: the server publishes `handoff_outcome`
+        // and the handler below applies it, so a second console watching the
+        // same demo updates from the same event rather than staying stale.
+      } catch (err) {
+        console.error(err);
+      }
+    });
+
+    cards.prepend(el);
+  }
+
+  function applyOutcome(data) {
+    const row = cards.querySelector(`.outcome[data-handoff="${CSS.escape(data.handoff_id)}"]`);
+    if (!row) return;
+    row.querySelector("b").textContent = data.outcome;
+    // The bar and the label colour both hang off this one attribute.
+    row.closest(".card").dataset.outcome = data.outcome;
+  }
+
+  const source = new EventSource("/events");
+
+  // The browser reconnects on its own, but silently and slowly — its default
+  // backoff measured ~30s here, and the server now sends `retry: 2000` to cut
+  // that down. Either way the operator has to be able to SEE it: a console
+  // whose stream has dropped is indistinguishable from a quiet call, and a
+  // real phone call was missed that way (the agent and backend were both fine;
+  // nothing was attached to the event stream).
+  const link = document.getElementById("link");
+  function setLink(state, text) {
+    link.className = `link ${state}`;
+    link.textContent = text;
+  }
+  source.onopen = () => setLink("live", "live");
+  source.onerror = () => {
+    // readyState CONNECTING (0) means it is retrying; CLOSED (2) means it gave
+    // up and only a reload will fix it. Say which.
+    if (source.readyState === EventSource.CLOSED) setLink("offline", "disconnected — reload");
+    else setLink("connecting", "reconnecting…");
+  };
+  source.onmessage = (e) => {
+    const evt = JSON.parse(e.data);
+    if (evt.type === "transcript") renderTranscript(evt.data);
+    if (evt.type === "handoff") renderHandoff(evt.data);
+    if (evt.type === "consultation") {
+      if (evt.data.closed) {
+        // The consultation this banner was for is over (transfer succeeded,
+        // timed out, or errored — agent/transfer.py posts this on every
+        // exit path). Only clear the banner if it's still about THIS room —
+        // an old close-out replayed from history (see backend/events.py)
+        // must not clobber a newer, still-pending banner.
+        if (evt.data.room === pendingConsultRoom) resetJoinBanner();
+      } else {
+        renderConsultation(evt.data);
+      }
+    }
+    if (evt.type === "handoff_outcome") applyOutcome(evt.data);
+    if (evt.type === "call_boundary") {
+      // Both kinds clear the numbers: they are per-call, and carrying them
+      // across a boundary is what made p95 meaningless. Only the wording
+      // differs — a new call keeps its own separator line, an operator reset
+      // says so plainly.
+      clearTranscript(evt.data.kind === "reset" ? "console reset" : "new call");
+      resetMetrics();
+      // Cards go too. The server has already dropped them; leaving them in the
+      // DOM would show the previous caller's handoff above the current call.
+      cards.innerHTML = '<p class="empty">Waiting for a transfer…</p>';
+    }
+    if (evt.type === "turn" && evt.data.total_ms != null) {
+      turns.push(evt.data.total_ms);
+      // Each stage is optional: a turn with no user speech has no
+      // end-of-utterance, and a realtime model would leave all three empty.
+      if (evt.data.end_of_utterance_ms != null) stages.eou.push(evt.data.end_of_utterance_ms);
+      // Concurrent with end_of_utterance, not sequential — both start when the
+      // caller stops speaking. Shown side by side so the longer of the two is
+      // visibly the one the turn waited on.
+      if (evt.data.transcription_ms != null) stages.stt.push(evt.data.transcription_ms);
+      if (evt.data.llm_ttft_ms != null) stages.llm.push(evt.data.llm_ttft_ms);
+      if (evt.data.tts_ttfb_ms != null) stages.tts.push(evt.data.tts_ttfb_ms);
+      renderMetrics();
+    }
+  };
+</script>

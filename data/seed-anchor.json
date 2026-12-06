@@ -1,0 +1,4 @@
+{
+  "anchor": "2026-08-27",
+  "_comment": "The date as of which data/*.json was written. backend/seed_dates.py moves every seed date by (today - anchor) when the store loads, so the files stay unchanged and the demo is always current."
+}

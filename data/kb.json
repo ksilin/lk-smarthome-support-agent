@@ -1,0 +1,26 @@
+[
+  {
+    "article_id": "KB-101",
+    "title": "Cloud video storage retention by plan",
+    "keywords": ["video", "storage", "retention", "cloud", "recording", "history"],
+    "body": "Basic plans retain cloud video for 7 days. Secure Plus retains 30 days. Retention is counted from the moment a clip is uploaded."
+  },
+  {
+    "article_id": "KB-102",
+    "title": "Device shows offline",
+    "keywords": ["offline", "disconnected", "not responding", "unreachable", "sensor"],
+    "body": "A device reports offline when it has missed three consecutive check-ins. Most common causes are a depleted battery or the device being out of range of the hub. Replace the battery first, then re-pair from the app."
+  },
+  {
+    "article_id": "KB-103",
+    "title": "Replacing door lock batteries",
+    "keywords": ["battery", "lock", "replace", "power", "dead"],
+    "body": "Smart locks use four AA batteries. Below 20 percent the lock will announce a low-battery warning on each use. Replacing batteries does not clear stored access codes."
+  },
+  {
+    "article_id": "KB-104",
+    "title": "Returns and warranty window",
+    "keywords": ["return", "warranty", "refund", "exchange", "broken"],
+    "body": "Devices may be returned within 30 days of delivery for a full refund. Hardware carries a two-year limited warranty covering manufacturing defects."
+  }
+]

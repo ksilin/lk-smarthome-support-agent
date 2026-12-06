@@ -1,0 +1,9 @@
+{
+  "trunk": {
+    "name": "smarthome-support outbound",
+    "address": "<YOUR_SIP_TRUNK_ADDRESS>",
+    "numbers": [
+      "<YOUR_OUTBOUND_CALLER_ID_E164>"
+    ]
+  }
+}
